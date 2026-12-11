@@ -4,6 +4,7 @@ const state = vi.hoisted(() => ({
   admin: true,
   existing: [] as { id: string; name: string }[],
   inserted: [] as { table: string; row: Record<string, unknown> }[],
+  upserted: [] as { table: string; row: Record<string, unknown> }[],
 }));
 vi.mock("next/navigation", () => ({
   redirect: (url: string) => { throw new Error(`REDIRECT ${url}`); },
@@ -23,6 +24,10 @@ vi.mock("@/lib/supabase/server", () => ({
         const result = { data: { id: "new-co" }, error: null };
         return Object.assign(Promise.resolve(result), { select: () => ({ single: async () => result }) });
       },
+      upsert: async (row: Record<string, unknown>) => {
+        state.upserted.push({ table, row });
+        return { error: null };
+      },
     }),
   }),
 }));
@@ -39,6 +44,24 @@ describe("addCompany", () => {
     state.admin = true;
     state.existing = [{ id: "c1", name: "Acme Capital" }];
     state.inserted = [];
+    state.upserted = [];
+  });
+
+  it("stores the firm's own amount in cents, separate from the companies row", async () => {
+    await expect(
+      addCompany(form({ name: "TD Securities", sponsor_tier_id: "tier-silver", sponsor_amount: "$1,000" })),
+    ).rejects.toThrow("REDIRECT /admin/companies?added=1#company-new-co");
+    const company = state.inserted.find((i) => i.table === "companies")!.row;
+    expect(company).not.toHaveProperty("amount_cents");
+    expect(state.upserted).toEqual([
+      { table: "company_sponsorships", row: expect.objectContaining({ company_id: "new-co", amount_cents: 100000 }) },
+    ]);
+  });
+
+  it("refuses an amount that is not dollars", async () => {
+    await expect(addCompany(form({ name: "Z", sponsor_tier_id: "t", sponsor_amount: "lots" })))
+      .rejects.toThrow("company_amount_invalid");
+    expect(state.inserted).toEqual([]);
   });
 
   it("creates an active firm on the chosen level with no invite", async () => {

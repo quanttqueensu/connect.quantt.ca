@@ -13,6 +13,7 @@ export type TableName =
   | "companies"
   | "company_capability_overrides"
   | "company_join_requests"
+  | "company_sponsorships"
   | "company_join_request_queue"
   | "company_users"
   | "conversations"
@@ -71,6 +72,10 @@ export const TABLES: Record<TableName, TableInfo> = {
     ],
     key: ["id"],
     generatedId: true,
+  },
+  company_sponsorships: {
+    columns: ["company_id", "amount_cents", "updated_at"],
+    key: ["company_id"],
   },
   company_join_request_queue: {
     columns: ["id", "created_at", "status", "company_name", "contact_name", "contact_email", "note"],
@@ -205,6 +210,7 @@ export const RELATIONS: Relation[] = [
   { from: "sponsor_tier_capabilities", column: "tier_id", to: "sponsor_tiers", toColumn: "id" },
   { from: "sponsor_tier_capabilities", column: "capability", to: "sponsor_capabilities", toColumn: "key" },
   { from: "sponsor_tier_events", column: "tier_id", to: "sponsor_tiers", toColumn: "id" },
+  { from: "company_sponsorships", column: "company_id", to: "companies", toColumn: "id" },
   { from: "sponsor_tier_events", column: "company_id", to: "companies", toColumn: "id" },
   { from: "sponsor_tier_events", column: "actor_id", to: "profiles", toColumn: "id" },
 ];

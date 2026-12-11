@@ -309,6 +309,29 @@ function revalidateCompanyAccess() {
 }
 
 /** Create a sponsor firm on its own, with no contact invited yet. */
+/** Dollars typed in Admin -> Companies ("1000", "$2,500") to cents; "" means none; INVALID_AMOUNT otherwise. */
+const INVALID_AMOUNT = Symbol("invalid_amount");
+function amountCentsOrNull(raw: FormDataEntryValue | null): number | null | typeof INVALID_AMOUNT {
+  const text = String(raw ?? "").replace(/[$,\s]/g, "");
+  if (!text) return null;
+  if (!/^\d+(\.\d{1,2})?$/.test(text)) return INVALID_AMOUNT;
+  return Math.round(Number(text) * 100);
+}
+
+/** Store (or clear) a firm's own sponsorship amount. Admin-only table, see migration 0020. */
+async function saveSponsorAmount(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  companyId: string,
+  cents: number | null,
+) {
+  if (cents == null) {
+    return supabase.from("company_sponsorships").delete().eq("company_id", companyId);
+  }
+  return supabase
+    .from("company_sponsorships")
+    .upsert({ company_id: companyId, amount_cents: cents, updated_at: new Date().toISOString() }, { onConflict: "company_id" });
+}
+
 export async function addCompany(formData: FormData) {
   const profile = await requireProfile();
   if (!profile.is_admin) denyRedirect("/feed", "admins_only");
@@ -316,7 +339,9 @@ export async function addCompany(formData: FormData) {
   const tierId = emptyToNull(formData.get("sponsor_tier_id"));
   const website = httpUrlOrNull(formData.get("website"));
   const logoUrl = httpUrlOrNull(formData.get("logo_url"));
+  const amount = amountCentsOrNull(formData.get("sponsor_amount"));
   if (!name || name.length > 120) denyRedirect("/admin/companies", "company_name_required");
+  if (amount === INVALID_AMOUNT) denyRedirect("/admin/companies", "company_amount_invalid");
   if (!tierId) denyRedirect("/admin/companies", "invite_tier_required");
   if (website === INVALID_URL || logoUrl === INVALID_URL) {
     denyRedirect("/admin/companies", "company_url_invalid");
@@ -339,6 +364,10 @@ export async function addCompany(formData: FormData) {
     .select("id")
     .single();
   if (error || !data) denyRedirect("/admin/companies", "company_add_failed");
+  if (amount !== null) {
+    const { error: amountError } = await saveSponsorAmount(supabase, data.id, amount as number);
+    if (amountError) denyRedirect("/admin/companies", "company_amount_failed");
+  }
   await supabase.from("sponsor_tier_events").insert({
     kind: "company_assigned",
     tier_id: tierId,
@@ -361,6 +390,8 @@ export async function setCompanyTier(formData: FormData) {
   if (status !== "active" && status !== "inactive") {
     denyRedirect("/admin/companies", "company_status_invalid");
   }
+  const amount = amountCentsOrNull(formData.get("sponsor_amount"));
+  if (amount === INVALID_AMOUNT) denyRedirect("/admin/companies", "company_amount_invalid");
   const { data: before } = await supabase
     .from("companies")
     .select("sponsor_tier_id, status")
@@ -372,6 +403,8 @@ export async function setCompanyTier(formData: FormData) {
     .eq("id", companyId)
     .select("id");
   if (error || !data?.length) denyRedirect("/admin/companies", "company_tier_assign_failed");
+  const { error: amountError } = await saveSponsorAmount(supabase, companyId, amount as number | null);
+  if (amountError) denyRedirect("/admin/companies", "company_amount_failed");
   if (before?.sponsor_tier_id !== tierId) {
     await supabase.from("sponsor_tier_events").insert({
       kind: "company_assigned",

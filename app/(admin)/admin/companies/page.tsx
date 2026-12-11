@@ -22,6 +22,10 @@ import Link from "next/link";
 
 type CompanyRow = Company;
 
+function formatCad(cents: number) {
+  return `$${(cents / 100).toLocaleString("en-CA", { maximumFractionDigits: 2 })}`;
+}
+
 export default async function CompaniesPage({
   searchParams,
 }: {
@@ -29,12 +33,17 @@ export default async function CompaniesPage({
 }) {
   const sp = await searchParams;
   const supabase = await createClient();
-  const [{ data: companies }, tiers, capabilities, { data: overrideRows }] = await Promise.all([
+  const [{ data: companies }, tiers, capabilities, { data: overrideRows }, { data: amountRows }] = await Promise.all([
     supabase.from("companies").select("*").order("name"),
     loadTiers({ includeInactive: true }),
     loadCapabilities(),
     supabase.from("company_capability_overrides").select("*"),
+    supabase.from("company_sponsorships").select("company_id, amount_cents"),
   ]);
+  // Each firm's own amount (admin-only). Tiers are package levels; a firm can pay less or in between.
+  const amountByCompany = new Map<string, number>(
+    ((amountRows as { company_id: string; amount_cents: number }[] | null) ?? []).map((r) => [r.company_id, r.amount_cents]),
+  );
 
   const overridesByCompany = new Map<string, CompanyCapabilityOverride[]>();
   for (const row of (overrideRows as CompanyCapabilityOverride[] | null) ?? []) {
@@ -73,7 +82,7 @@ export default async function CompaniesPage({
           Add a company
           <span className="font-normal text-muted">no contact needed</span>
         </summary>
-        <form action={addCompany} className="mt-3 grid gap-3 md:grid-cols-4">
+        <form action={addCompany} className="mt-3 grid gap-3 md:grid-cols-5">
           <Field label="Company name">
             <TextInput name="name" required maxLength={120} />
           </Field>
@@ -86,6 +95,9 @@ export default async function CompaniesPage({
                   <option key={t.id} value={t.id}>{t.name}</option>
                 ))}
             </select>
+          </Field>
+          <Field label="Amount, CAD (optional)">
+            <TextInput name="sponsor_amount" inputMode="decimal" placeholder="1000" />
           </Field>
           <Field label="Website (optional)">
             <TextInput name="website" type="url" placeholder="https://" />
@@ -113,12 +125,14 @@ export default async function CompaniesPage({
               ? (tiers.find((t) => t.id === c.grace_tier_id) ?? assigned)
               : assigned;
           const overrides = overridesByCompany.get(c.id) ?? [];
+          const amount = amountByCompany.get(c.id);
           return (
             <article key={c.id} id={`company-${c.id}`} className="scroll-mt-6 border border-line p-4">
               <div className="flex flex-wrap items-baseline justify-between gap-3">
                 <h2 className="font-heading text-lg font-bold text-ink">{c.name}</h2>
                 <p className="text-xs uppercase tracking-wider text-muted">
-                  {assigned?.name ?? "unassigned"} · {c.status}
+                  {assigned?.name ?? "unassigned"}
+                  {amount != null ? ` · ${formatCad(amount)}` : ""} · {c.status}
                   {grace && c.tier_grace_until
                     ? ` · grandfathered until ${formatDate(`${c.tier_grace_until}T12:00:00`)}`
                     : ""}
@@ -126,7 +140,7 @@ export default async function CompaniesPage({
                 </p>
               </div>
 
-              <form action={setCompanyTier} className="mt-3 grid gap-3 md:grid-cols-3">
+              <form action={setCompanyTier} className="mt-3 grid gap-3 md:grid-cols-4">
                 <input type="hidden" name="company_id" value={c.id} />
                 <Field label="Sponsorship level">
                   <select
@@ -155,6 +169,15 @@ export default async function CompaniesPage({
                     <option value="active">Active</option>
                     <option value="inactive">Inactive</option>
                   </select>
+                </Field>
+                <Field label="Amount, CAD">
+                  <TextInput
+                    name="sponsor_amount"
+                    inputMode="decimal"
+                    placeholder="none"
+                    defaultValue={amount != null ? String(amount / 100) : ""}
+                    aria-label={`Sponsorship amount for ${c.name}`}
+                  />
                 </Field>
                 <div className="flex items-end">
                   <PrimaryButton type="submit">Save level &amp; status</PrimaryButton>

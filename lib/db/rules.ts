@@ -491,6 +491,7 @@ const RULES: Record<TableName, TableRules> = {
   applications,
   companies,
   company_capability_overrides: adminOnly,
+  company_sponsorships: adminOnly,
   company_join_requests: adminOnly,
   company_join_request_queue: readOnly,
   company_users: adminOnly,
@@ -524,6 +525,7 @@ export function readScopeFor(table: TableName, v: MaybeViewer, a: string): Sql {
       return overridesScope(v, a);
     case "company_join_requests":
     case "company_join_request_queue":
+    case "company_sponsorships":
     case "invites":
     case "sponsor_tier_events":
       return adminOnlyScope(v);
