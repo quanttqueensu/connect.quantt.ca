@@ -404,3 +404,26 @@ describe("storage", () => {
   });
 });
 
+
+describe("company_sponsorships", () => {
+  it("only admins read or write a firm's own amount", async () => {
+    const { raw, user } = setup();
+    const admin = addMember(raw, { admin: true });
+    const member = addMember(raw);
+    const { companyId, userId: sponsor } = addCompany(raw, "partner");
+
+    const { error: denied } = await user(sponsor)
+      .from("company_sponsorships")
+      .upsert({ company_id: companyId, amount_cents: 1 }, { onConflict: "company_id" });
+    expect(denied).not.toBeNull();
+
+    const { error } = await user(admin)
+      .from("company_sponsorships")
+      .upsert({ company_id: companyId, amount_cents: 100000 }, { onConflict: "company_id" });
+    expect(error).toBeNull();
+
+    expect((await user(admin).from("company_sponsorships").select("amount_cents")).data).toEqual([{ amount_cents: 100000 }]);
+    expect((await user(sponsor).from("company_sponsorships").select("amount_cents")).data).toEqual([]);
+    expect((await user(member).from("company_sponsorships").select("amount_cents")).data).toEqual([]);
+  });
+});
